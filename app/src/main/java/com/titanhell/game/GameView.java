@@ -425,7 +425,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         return Color.rgb((int) (r * k), (int) (g * k), (int) (b * k));
     }
 
-    void draw(Canvas c) {
+    void render(Canvas c) {
         if (c.getWidth() != W || c.getHeight() != H) {
             W = c.getWidth();
             H = c.getHeight();
@@ -569,4 +569,162 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             } else {
                 // враг: высокая сгорбленная тёмная фигура со светящимися глазами
                 float top = floorY - sh * 0.95f;
-                if 
+                                if (u > 0.08f && u < 0.92f) {
+                    p.setColor(shade(70, 0, 0, fog));
+                    c.drawRect(x0, top + sh * 0.26f, x1, floorY, p);
+                }
+                if (u > 0.28f && u < 0.72f) {
+                    p.setColor(shade(55, 0, 0, fog));
+                    c.drawRect(x0, top, x1, top + sh * 0.3f, p);
+                    if ((u > 0.34f && u < 0.44f) || (u > 0.56f && u < 0.66f)) {
+                        p.setColor(shade(255, 220, 200, Math.min(1f, fog * 2f)));
+                        c.drawRect(x0, top + sh * 0.1f, x1, top + sh * 0.14f, p);
+                    }
+                }
+            }
+        }
+    }
+
+    void drawHud(Canvas c) {
+        tp.setTextAlign(Paint.Align.LEFT);
+        tp.setTextSize(H * 0.06f);
+        c.drawText("Ключи: " + keysGot + "/" + KEYS_NEEDED, W * 0.03f, H * 0.08f, tp);
+        tp.setTextAlign(Paint.Align.RIGHT);
+        int s = Math.max(0, (int) timeLeft);
+        c.drawText("До рассвета " + (s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60),
+                W * 0.97f, H * 0.08f, tp);
+
+        tp.setTextAlign(Paint.Align.CENTER);
+        if (hintTimer > 0 && state == PLAY)
+            c.drawText("Нужно " + KEYS_NEEDED + " ключа", W / 2f, H * 0.2f, tp);
+        if (!enemyOn && state == PLAY && timeLeft > NIGHT_SECONDS - 6)
+            c.drawText("Открой дверь спальни...", W / 2f, H * 0.92f, tp);
+
+        // джойстик
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(4);
+        p.setColor(Color.argb(120, 255, 40, 40));
+        float cx = joyId >= 0 ? jbx : W * 0.15f;
+        float cy = joyId >= 0 ? jby : H * 0.75f;
+        float R = H * 0.16f;
+        c.drawCircle(cx, cy, R, p);
+        p.setStyle(Paint.Style.FILL);
+        c.drawCircle(cx + jx * R, cy + jy * R, R * 0.35f, p);
+
+        if (state != PLAY) {
+            p.setColor(Color.argb(170, 0, 0, 0));
+            c.drawRect(0, 0, W, H, p);
+            tp.setTextSize(H * 0.14f);
+            String t = state == DEAD ? "ТЫ УМЕР" : state == WIN ? "ТЫ СБЕЖАЛ" : "НОЧЬ ОКОНЧЕНА";
+            c.drawText(t, W / 2f, H * 0.5f, tp);
+            tp.setTextSize(H * 0.06f);
+            c.drawText("Тап — начать заново", W / 2f, H * 0.65f, tp);
+        }
+    }
+
+    // ---------------------------------------------------------- ввод
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        int idx = e.getActionIndex();
+        int id = e.getPointerId(idx);
+        synchronized (lock) {
+            switch (a) {
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_POINTER_DOWN: {
+                    if (state != PLAY) {
+                        if (stateTime > 1.2f) restart = true;
+                        return true;
+                    }
+                    float x = e.getX(idx), y = e.getY(idx);
+                    if (x < getWidth() / 2f && joyId < 0) {
+                        joyId = id;
+                        jbx = x;
+                        jby = y;
+                        jx = jy = 0;
+                    } else if (x >= getWidth() / 2f && lookId < 0) {
+                        lookId = id;
+                        lastLX = x;
+                    }
+                    break;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    float R = getHeight() * 0.16f;
+                    for (int i = 0; i < e.getPointerCount(); i++) {
+                        int pid = e.getPointerId(i);
+                        float x = e.getX(i), y = e.getY(i);
+                        if (pid == joyId) {
+                            float dx = (x - jbx) / R, dy = (y - jby) / R;
+                            float l = (float) Math.sqrt(dx * dx + dy * dy);
+                            if (l > 1f) {
+                                dx /= l;
+                                dy /= l;
+                            }
+                            jx = dx;
+                            jy = dy;
+                        } else if (pid == lookId) {
+                            lookDX += x - lastLX;
+                            lastLX = x;
+                        }
+                    }
+                    break;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_POINTER_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (a == MotionEvent.ACTION_CANCEL) {
+                        joyId = -1;
+                        lookId = -1;
+                        jx = jy = 0;
+                    }
+                    if (id == joyId) {
+                        joyId = -1;
+                        jx = jy = 0;
+                    }
+                    if (id == lookId) lookId = -1;
+                    break;
+                }
+            }
+        }
+        return true;
+    }
+
+    // ---------------------------------------------------------- поток
+    @Override
+    public void surfaceCreated(SurfaceHolder h) {
+        running = true;
+        thread = new Thread(this);
+        thread.start();
+    }
+
+    @Override
+    public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) {
+    }
+
+    @Override
+    public void surfaceDestroyed(SurfaceHolder h) {
+        running = false;
+        try {
+            if (thread != null) thread.join();
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    @Override
+    public void run() {
+        long last = System.nanoTime();
+        while (running) {
+            long now = System.nanoTime();
+            float dt = Math.min(0.05f, (now - last) / 1e9f);
+            last = now;
+            update(dt);
+            Canvas c = null;
+            try {
+                c = holder.lockCanvas();
+                if (c != null) render(c);
+            } finally {
+                if (c != null) holder.unlockCanvasAndPost(c);
+            }
+        }
+    }
+}
